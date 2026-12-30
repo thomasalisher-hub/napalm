@@ -38,18 +38,24 @@
  // Light wheel easing for discrete desktop mouse steps. Leave high-resolution
  // touchpad/trackpad, touch, browser zoom, keyboard and scrollbars native.
  const finePointer=window.matchMedia('(any-pointer: fine)');
- let scrollFrame=0,scrollTarget=0,lastWritten=0,lastFrame=0,lastWheelTime=0;
+ let scrollFrame=0,scrollTarget=0,lastWritten=0,lastFrame=0,previousWheelAt=0,previousPixel=0,nativeUntil=0;
  const limitScroll=()=>Math.max(0,document.documentElement.scrollHeight-window.innerHeight);
  const clampScroll=y=>Math.max(0,Math.min(limitScroll(),y));
  function stopWheel(){
   if(scrollFrame)cancelAnimationFrame(scrollFrame);
-  scrollFrame=0;lastFrame=0;lastWheelTime=0;
+  scrollFrame=0;lastFrame=0;
  }
  function discreteWheel(e){
   if(e.deltaMode===1)return true; // Firefox and conventional line-based wheels.
   if(e.deltaMode!==0)return false; // Page mode remains native.
-  const n=Math.abs(e.deltaY);
-  return n>=80&&Number.isInteger(n)&&[80,100,120].some(step=>n%step===0);
+  const n=Math.abs(e.deltaY),now=performance.now();
+  // Wheel notches vary with browser, OS zoom and mouse settings (e.g. 33,
+  // 53, 100, 125 or 150 px). Don't require a particular multiple.
+  // Continuous small/rapidly varying pixel deltas retain native trackpad momentum.
+  const burst=previousWheelAt&&now-previousWheelAt<22;
+  if((n<28&&n>0)||(burst&&Math.abs(n-previousPixel)>6))nativeUntil=now+180;
+  previousWheelAt=now;previousPixel=n;
+  return n>=28&&now>=nativeUntil;
  }
  function localScroller(e){
   return e.composedPath().some(el=>{
@@ -65,7 +71,7 @@
   const delta=scrollTarget-current;
   const dt=lastFrame?Math.min(50,now-lastFrame):16.7;
   lastFrame=now;
-  const step=Math.sign(delta)*Math.max(1,Math.abs(delta)*(1-Math.exp(-dt/63)));
+  const step=Math.sign(delta)*Math.max(1,Math.abs(delta)*(1-Math.exp(-dt/105)));
   lastWritten=Math.abs(delta)<=2?scrollTarget:clampScroll(current+step);
   // Instant intermediate positions avoid the CSS anchor smooth-scrolling
   // animation competing with this short, frame-rate-independent ease.
@@ -80,9 +86,6 @@
      e.sourceCapabilities?.firesTouchEvents||!discreteWheel(e)||localScroller(e)){
    stopWheel();return;
   }
-  const now=performance.now();
-  // Fast, continuous pixel events are likely a trackpad; don't replace its inertia.
-  if(e.deltaMode===0&&lastWheelTime&&now-lastWheelTime<14){stopWheel();return}
   const current=window.scrollY;
   const direction=Math.sign(e.deltaY);
   const amount=e.deltaMode===1?e.deltaY*40:e.deltaY;
@@ -90,7 +93,7 @@
   scrollTarget=clampScroll(scrollTarget+amount);
   if(Math.abs(scrollTarget-current)<1){stopWheel();return}
   e.preventDefault();
-  lastWheelTime=now;lastWritten=current;
+  lastWritten=current;
   if(!scrollFrame)scrollFrame=requestAnimationFrame(wheelTick);
  },{passive:false});
  for(const type of ['pointerdown','touchstart','keydown','resize','blur','hashchange'])

@@ -35,4 +35,70 @@
  reveals.forEach(el=>el.addEventListener('focusin',()=>{
   el.dataset.revealSeen='true';el.classList.remove('reveal-enter');observer?.unobserve(el);
  }));
+ // Light wheel easing for discrete desktop mouse steps. Leave high-resolution
+ // touchpad/trackpad, touch, browser zoom, keyboard and scrollbars native.
+ const finePointer=window.matchMedia('(any-pointer: fine)');
+ let scrollFrame=0,scrollTarget=0,lastWritten=0,lastFrame=0,lastWheelTime=0;
+ const limitScroll=()=>Math.max(0,document.documentElement.scrollHeight-window.innerHeight);
+ const clampScroll=y=>Math.max(0,Math.min(limitScroll(),y));
+ function stopWheel(){
+  if(scrollFrame)cancelAnimationFrame(scrollFrame);
+  scrollFrame=0;lastFrame=0;lastWheelTime=0;
+ }
+ function discreteWheel(e){
+  if(e.deltaMode===1)return true; // Firefox and conventional line-based wheels.
+  if(e.deltaMode!==0)return false; // Page mode remains native.
+  const n=Math.abs(e.deltaY);
+  return n>=80&&Number.isInteger(n)&&[80,100,120].some(step=>n%step===0);
+ }
+ function localScroller(e){
+  return e.composedPath().some(el=>{
+   if(!(el instanceof Element)||el===document.body||el===document.documentElement)return false;
+   if(el.matches('input,textarea,select,[contenteditable="true"]'))return true;
+   return el.scrollHeight>el.clientHeight+1&&/^(auto|scroll|overlay)$/.test(getComputedStyle(el).overflowY);
+  });
+ }
+ function wheelTick(now){
+  const current=window.scrollY;
+  if(Math.abs(current-lastWritten)>2){stopWheel();return}
+  scrollTarget=clampScroll(scrollTarget);
+  const delta=scrollTarget-current;
+  const dt=lastFrame?Math.min(50,now-lastFrame):16.7;
+  lastFrame=now;
+  const step=Math.sign(delta)*Math.max(1,Math.abs(delta)*(1-Math.exp(-dt/63)));
+  lastWritten=Math.abs(delta)<=2?scrollTarget:clampScroll(current+step);
+  // Instant intermediate positions avoid the CSS anchor smooth-scrolling
+  // animation competing with this short, frame-rate-independent ease.
+  window.scrollTo({top:lastWritten,behavior:'instant'});
+  lastWritten=window.scrollY;
+  if(Math.abs(scrollTarget-lastWritten)<1.1){stopWheel();return}
+  scrollFrame=requestAnimationFrame(wheelTick);
+ }
+ window.addEventListener('wheel',e=>{
+  if(motion.matches||!finePointer.matches||e.defaultPrevented||!e.cancelable||
+     e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||Math.abs(e.deltaX)>0||
+     e.sourceCapabilities?.firesTouchEvents||!discreteWheel(e)||localScroller(e)){
+   stopWheel();return;
+  }
+  const now=performance.now();
+  // Fast, continuous pixel events are likely a trackpad; don't replace its inertia.
+  if(e.deltaMode===0&&lastWheelTime&&now-lastWheelTime<14){stopWheel();return}
+  const current=window.scrollY;
+  const direction=Math.sign(e.deltaY);
+  const amount=e.deltaMode===1?e.deltaY*40:e.deltaY;
+  if(!scrollFrame||Math.sign(scrollTarget-current)!==direction)scrollTarget=current;
+  scrollTarget=clampScroll(scrollTarget+amount);
+  if(Math.abs(scrollTarget-current)<1){stopWheel();return}
+  e.preventDefault();
+  lastWheelTime=now;lastWritten=current;
+  if(!scrollFrame)scrollFrame=requestAnimationFrame(wheelTick);
+ },{passive:false});
+ for(const type of ['pointerdown','touchstart','keydown','resize','blur','hashchange'])
+  window.addEventListener(type,stopWheel,{passive:true});
+ window.addEventListener('scroll',()=>{
+  if(scrollFrame&&Math.abs(window.scrollY-lastWritten)>2)stopWheel();
+ },{passive:true});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)stopWheel()});
+ motion.addEventListener?.('change',stopWheel);
+ finePointer.addEventListener?.('change',stopWheel);
 })();

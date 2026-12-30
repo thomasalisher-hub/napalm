@@ -15,6 +15,30 @@
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Napalm — Minecraft в твоём ритме">
 <meta name="twitter:description" content="Свои сборки, моды, серверы и обновления в одном приложении. Независимый лаунчер для Windows.">
 <meta name="twitter:image" content="https://thomasalisher-hub.github.io/napalm/og-napalm.png"><meta name="twitter:image:alt" content="Логотип Napalm — оранжевый огонёк. Minecraft в твоём ритме.">
+<!-- Increment this build and site-version.json together for each site release. -->
+<script>
+(() => {
+ const BUILD = 2026123004;
+ if (location.protocol !== 'https:' && location.protocol !== 'http:') return;
+ const endpoint = new URL('site-version.json', location.href);
+ endpoint.search = '?check=' + Date.now();
+ const cancel = new AbortController();
+ const timeout = setTimeout(() => cancel.abort(), 3500);
+ fetch(endpoint, {cache:'no-store', credentials:'same-origin', signal:cancel.signal})
+  .then(r => r.ok ? r.json() : null)
+  .then(v => {
+   if (!v || !Number.isSafeInteger(v.build) || v.build <= BUILD) return;
+   const page = new URL(location.href);
+   if (page.searchParams.get('site') === String(v.build)) return;
+   // Refresh the same document without carrying old testing/cache-buster queries.
+   page.search = '';
+   page.searchParams.set('site', String(v.build));
+   location.replace(page.href);
+  })
+  .catch(() => {})
+  .finally(() => clearTimeout(timeout));
+})();
+</script>
 <meta name="theme-color" content="#141718"><link rel="icon" type="image/png" href="napalm.png"><link rel="stylesheet" href="style.css">
 </head><body>
 <a class="skip" href="#main">К содержанию</a>
